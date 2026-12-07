@@ -5,11 +5,11 @@ name: Wallet-Based Identity Verification via Telecom VC for Online Forums
 status: raw
 category: Standards Track
 tags: zero-knowledge, proof-of-personhood, privacy, anonymous-credentials, openac, telecom-verification
-editor: Nicole Yeh <nicole@ethereum.org>
+editor: Vivian Jeng <vivi43222@gmail.com>
 contributors:
   - Moven Tsai <moven.tsai@ethereum.org>
   - Nicole Yeh <nicole@ethereum.org>
-  - Vivian Jeng <vivian.jeng@ethereum.org>
+  - Vivian Jeng <vivi43222@gmail.com>
 ---
 
 # Change Process
