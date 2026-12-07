@@ -1,10 +1,10 @@
 ---
 slug: 3
-title: 3/ZK-TELECOM-IDENTITY-VERIFICATION
-name: Wallet-Based Identity Verification via Telecom VC for Third-Party Services
+title: 3/ZK-TELECOM-PROOF-OF-PERSONHOOD
+name: Wallet-Based Identity Verification via Telecom VC for Online Forums
 status: raw
 category: Standards Track
-tags: zero-knowledge, identity-verification, privacy, anonymous-credentials, openac, telecom-verification
+tags: zero-knowledge, proof-of-personhood, privacy, anonymous-credentials, openac, telecom-verification
 editor: Nicole Yeh <nicole@ethereum.org>
 contributors:
   - Moven Tsai <moven.tsai@ethereum.org>
@@ -22,23 +22,27 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 # Abstract
 
-This specification defines an OpenAC-based privacy-preserving identity-verification protocol for wallet-based proof presentation to third-party services.
+This specification defines an OpenAC-based privacy-preserving proof-of-personhood protocol that lets a user of an online forum (the reference deployment is the PTT forum) obtain a "verified personhood" status for their forum account by presenting a Telecom VC verifiable credential from a wallet, without disclosing any credential attributes to the forum.
 
-In the MVP scope, the holder proves possession of a valid Telecom VC verifiable credential without disclosing raw identity attributes to the merchant.
+It applies the use case of [2/ZK-PROOF-OF-PERSONHOOD](https://github.com/ethereum/zkID/blob/main/specs/2-zk-proof-of-personhood/README.md) to a different credential and deployment model. In 2/ZK-PROOF-OF-PERSONHOOD the prover holds an X.509 citizen certificate and talks to the forum's verifier directly. In this specification the prover holds a Telecom VC in a wallet app, and a three-party flow connects the forum, a verifier service and the wallet.
 
-For the MVP Telecom VC profile, identity-match eligibility is satisfied by proof of possession of a valid Telecom VC credential under an accepted credential profile, binding the holder's `name`, the last 5 digits of the registered phone number, and the last 3 digits of the registered phone number.
+Personhood eligibility is satisfied by proof of possession of a valid Telecom VC credential under an accepted credential profile. A telecom carrier issues the credential after its subscriber registration process, so the credential attests that a registered human subscriber stands behind it.
 
-The protocol adopts the OpenAC prepare-reblind-show model and includes device binding for each presentation. The verifier returns only a minimal eligibility result (`pass` / `fail`) plus metadata. Merchant integrations are verifier-service based, with a standalone verifier service or SDK-like integration kit.
+The protocol adopts the OpenAC prepare-reblind-show model and includes device binding for each presentation. The verifier returns only a minimal eligibility result (`pass` / `fail`) plus metadata.
+
+This version is **session-scoped**: it does not derive a nullifier. Each verification is unlinkable to every other verification, including verifications for other accounts on the same forum. As a consequence, this version does not cryptographically prevent one person from verifying several forum accounts (see [Sybil Resistance](#sybil-resistance)).
 
 # Motivation
 
-Online third-party services require lightweight identity verification, while minimizing unnecessary disclosure of identity data to merchants.
+Online forums need to separate human-operated accounts from automated or mass-registered ones in order to reduce spam, vote manipulation and coordinated abuse. Traditional personhood checks (SMS OTP to a phone number, ID-document upload) require the forum to collect and retain personal data such as phone numbers, names or ID images.
 
-This specification defines a primitive that separates identity verification from raw identity disclosure by using an OpenAC-based zero-knowledge proof flow integrated with a wallet-based user experience.
+Forums such as PTT have historically required a phone number or other personal data at registration, which creates a long-lived store of PII tied to pseudonymous accounts.
+
+This specification defines a primitive that separates *eligibility* (a registered telecom subscriber stands behind this account) from *identity disclosure* (who that subscriber is). The forum learns only that a valid Telecom VC was presented from a device-bound wallet for the current verification session.
 
 # OpenAC Profile
 
-This specification defines an application profile of OpenAC for identity verification.
+This specification defines an application profile of OpenAC for proof of personhood.
 
 Conforming implementations MUST:
 
@@ -53,10 +57,21 @@ This version does not define:
 - credential issuance flows,
 - trust-anchor or allowlist management,
 - revocation source, list location, or concrete revocation mechanism,
-- wallet attestation lifecycle, or
+- wallet attestation lifecycle,
+- a nullifier or other duplicate-verification mechanism, or
 - the underlying proving backend, commitment scheme, or exact public-input encoding.
 
 These remain external to this specification or are to be defined in a future revision.
+
+# Roles
+
+- **Holder**: the forum user, who holds a Telecom VC in a wallet app on their device.
+- **Wallet**: the app that stores the Telecom VC and generates proofs (the reference deployment uses the TWDIW Official App).
+- **Forum frontend**: the forum client that the user is signed in to (for PTT: Ptt-iOS, Ptt-Android, or a web / terminal client).
+- **Forum backend**: the forum's server, which owns the user's account and stores the resulting personhood status (for PTT: the BBS server backend).
+- **Verifier**: an OpenAC verifier service that creates verification sessions, serves presentation requests, and verifies proofs. It MAY be operated by the forum or by a third party.
+
+The forum backend and the verifier are distinct roles even when the same operator runs both.
 
 # Specification
 
@@ -66,7 +81,7 @@ Implementations MUST provide:
 
 ### 1. Credential Model
 
-The MVP credential in scope is a Telecom VC verifiable credential.
+The credential in scope is a Telecom VC verifiable credential.
 
 Implementations MUST support proof of credential validity / holder possession for an accepted Telecom VC credential profile.
 
@@ -76,12 +91,7 @@ The Telecom VC credential profile in scope for this version includes the followi
 - last 5 digits of the registered phone number
 - last 3 digits of the registered phone number
 
-For the MVP Telecom VC profile, identity-match eligibility is satisfied by proving possession of a valid Telecom VC credential under an accepted credential profile whose `name` and phone-digit fields are available for selective comparison against verifier-supplied expected values.
-
-This version does not require:
-
-- disclosure of the full phone number, or
-- disclosure of any phone-number digits beyond the last 5.
+For proof of personhood, eligibility is satisfied by proving possession of a valid Telecom VC credential under an accepted credential profile. Unlike an identity-match flow, the forum does not supply expected values, and the proof MUST NOT disclose, or compare against verifier-supplied values, the `name` or any phone-number digits.
 
 This version does not define the exact Telecom VC credential attribute schema beyond the three fields above. Implementations MUST use a credential profile whose authenticated payload is sufficient to support:
 
@@ -90,7 +100,9 @@ This version does not define the exact Telecom VC credential attribute schema be
 
 ### 2. Verification Session
 
-The merchant backend MUST create a server-side verification session for each checkout attempt that requires identity verification.
+The forum backend MUST create a server-side verification session for each personhood verification attempt.
+
+A verification session is initiated on behalf of exactly one signed-in forum account. The forum backend MUST keep the mapping between `session_id` and the forum account on its own side. The forum account identifier MUST NOT be sent to the verifier or to the wallet.
 
 A verification session MUST include:
 
@@ -98,7 +110,7 @@ A verification session MUST include:
 - `nonce`
 - `request_uri` or an equivalent signed request object
 - `expires_at`
-- `purpose = identity_verification`
+- `purpose = proof_of_personhood`
 
 The verifier MUST enforce:
 
@@ -118,7 +130,9 @@ The presentation request MUST carry the parameters required for wallet-side vali
 - `schema_version`
 - `expires_at`
 
-This version uses `purpose = identity_verification`.
+This version uses `purpose = proof_of_personhood`.
+
+The presentation request SHOULD also carry a human-readable relying-party display name (e.g., "PTT") so the wallet can show the user which forum is asking.
 
 ### 4. Wallet Request Validation
 
@@ -128,7 +142,7 @@ The wallet MUST reject requests where any of the following checks fail:
 
 - audience validation (`aud`)
 - nonce presence / integrity
-- `purpose == identity_verification`
+- `purpose == proof_of_personhood`
 - `expires_at` has not been exceeded
 - `schema_version` is supported
 
@@ -143,7 +157,7 @@ At minimum, local validation MUST include:
 - format / schema sanity
 - credential not expired
 
-When revocation status is available, implementations SHOULD check it before proof generation.
+When revocation status is available, implementations SHOULD check it before proof generation. Revocation checks MUST NOT send any credential identifier to a remote service (see [Revocation / Invalidation](#revocation--invalidation)).
 
 This version requires revocation / invalidation handling, but the revocation source, list location, and concrete implementation mechanism are to be defined.
 
@@ -174,7 +188,7 @@ This version does not fix whether the device-bound key is held in a secure eleme
 
 ### 8. Proof Statement
 
-For `purpose = identity_verification`, the prover MUST generate an OpenAC proof package bound to the active verification session showing that:
+For `purpose = proof_of_personhood`, the prover MUST generate an OpenAC proof package bound to the active verification session showing that:
 
 1. the prover possesses the selected Telecom VC credential,
 2. the credential is valid under the integrated credential-verification profile,
@@ -183,7 +197,7 @@ For `purpose = identity_verification`, the prover MUST generate an OpenAC proof 
 5. the presentation is device-bound for the current session, and
 6. the proof is bound to the verifier challenge and request context.
 
-For the MVP Telecom VC profile, successful verification of items 1-5 satisfies the verifier's identity-match eligibility requirement.
+Successful verification of items 1-6 satisfies the forum's personhood eligibility requirement.
 
 The proof MUST bind to:
 
@@ -202,14 +216,14 @@ The submission MUST include:
 - public inputs required for verification of session binding
 - metadata required for versioning / proof interpretation
 
-### 10. Merchant Result Model
+### 10. Forum Result Model
 
 The verifier MUST return only:
 
 - a minimal eligibility decision (`pass` or `fail`), and
-- non-PII metadata required for merchant operation.
+- non-PII metadata required for forum operation.
 
-The verifier MUST NOT return raw credential fields or other raw identity data to the merchant.
+The verifier MUST NOT return raw credential fields or other raw identity data to the forum backend.
 
 A minimal metadata set SHOULD include:
 
@@ -219,32 +233,38 @@ A minimal metadata set SHOULD include:
 - `schema_version`
 - `purpose`
 
-### 11. Eligibility Scope
+### 11. Personhood Status Scope
 
-Merchant eligibility derived from a successful verification MUST be scoped to the current order / checkout session.
+A `pass` result applies to the single forum account that initiated the verification session.
 
-Merchant systems MUST NOT treat a successful identity verification as a permanent identity assertion.
+The forum backend MAY record a "verified personhood" status (e.g., a badge or an account flag) on that account after a `pass` result. When it does:
+
+- the status MUST be attributed only to the account mapped to `session_id` on the forum backend,
+- the forum backend MUST NOT store any credential attributes, proof bytes, or other values that could link the status to the holder's real-world identity,
+- the forum backend SHOULD record the status with an expiry (e.g., no later than the credential's validity period, when the wallet discloses it as metadata) and SHOULD let the user re-verify after expiry, and
+- the forum backend MUST NOT treat the status as an identity assertion or as evidence that the account is the only account belonging to that person.
 
 ## Protocol Flow
 
 Implementations MUST support the following flow:
 
-1. The user initiates an online third-party service flow that requires identity verification.
-2. The merchant frontend requests the merchant backend to start verification.
-3. The merchant backend creates a verification session and requests OpenAC verifier context.
-4. OpenAC returns `session_id`, `nonce`, `request_uri` (or equivalent request object), and `expires_at`.
-5. The merchant frontend displays a QR code or deep link to the wallet.
+1. The signed-in user starts personhood verification from the forum frontend (e.g., "Verify you are human" in account settings).
+2. The forum frontend asks the forum backend to start verification.
+3. The forum backend requests a verification session from the verifier and stores the mapping `session_id → forum account` on its own side.
+4. The verifier returns `session_id`, `nonce`, `request_uri` (or equivalent request object), and `expires_at`.
+5. The forum frontend shows a QR code (desktop / web / terminal clients) or opens a deep link to the wallet (mobile clients on the same device).
 6. The wallet fetches the presentation request via `request_uri`.
-7. The wallet validates request fields (`aud`, `nonce`, `purpose`, `schema_version`, `expires_at`).
+7. The wallet validates request fields (`aud`, `nonce`, `purpose`, `schema_version`, `expires_at`) and shows the user which forum is asking.
 8. The wallet selects a Telecom VC credential and performs local validation.
 9. The wallet retrieves or constructs an OpenAC prepared state for the selected credential. If no prepared state exists, the wallet runs the preparation step. Implementations MAY already have precomputed prepared states offline.
 10. The wallet selects one prepared state and performs a fresh re-randomization / reblind step for the current presentation.
 11. The device authorizes the current presentation by signing the session challenge / nonce or by producing an equivalent device-bound authorization input.
-12. The wallet generates the show proof over the re-randomized state, the request context, and the device-binding witness. For the MVP Telecom VC profile, this establishes identity-match eligibility.
-13. The wallet submits `proof package + public inputs + session_id` to the verifier.
+12. The wallet generates the show proof over the re-randomized state, the request context, and the device-binding witness.
+13. The wallet asks for explicit user consent (see [Consent Before Submission](#consent-before-submission)), then submits `proof package + public inputs + session_id` to the verifier.
 14. The verifier validates the proof package, the prepared-state relation, the show relation, their linkage, device binding, session binding, and anti-replay conditions.
-15. The verifier returns `pass` / `fail` plus allowed metadata to the merchant backend.
-16. The merchant backend marks the current checkout as eligible or ineligible and continues accordingly.
+15. The verifier makes the `pass` / `fail` result and allowed metadata available to the forum backend.
+16. The forum backend retrieves the result for `session_id`, and on `pass` records the verified personhood status on the mapped account per [Personhood Status Scope](#11-personhood-status-scope).
+17. The forum frontend shows the outcome to the user.
 
 ## Circuit Design
 
@@ -256,6 +276,8 @@ Implementations MUST realize the proof pipeline as two linked relations:
 
 1. a prepare relation for reusable credential preparation, and
 2. a show relation for the current presentation.
+
+This mirrors the two-circuit split of 2/ZK-PROOF-OF-PERSONHOOD (a credential circuit and a session-binding circuit linked by a blinded commitment), without fixing the concrete circuits.
 
 ### Prepare Relation
 
@@ -273,7 +295,7 @@ Private inputs to the prepare relation MUST be sufficient to prove:
 
 This version does not freeze the exact public inputs of the prepare relation.
 
-Implementations MUST expose whatever public verification context is necessary for the verifier to validate the prepared-state relation for the current presentation.
+Implementations MUST expose whatever public verification context is necessary for the verifier to validate the prepared-state relation for the current presentation. These public inputs MUST NOT include any credential attribute or any stable credential identifier.
 
 #### Prepare Relation Operations
 
@@ -329,7 +351,7 @@ The show relation MUST enforce the following claims for the active session:
 
    The presentation is linked to a Telecom VC credential profile accepted by the verifier for this verification flow.
 
-   For the MVP Telecom VC profile, verifier identity-match eligibility is derived from the accepted credential profile's `name` and phone-digit fields, not from disclosure of the raw full phone number.
+   Personhood eligibility is derived from possession of a valid credential in that profile, not from disclosure or comparison of `name` or phone-number digits.
 
 2. **Prepare / show linkage**
 
@@ -345,7 +367,7 @@ The show relation MUST enforce the following claims for the active session:
 
    - `nonce`
    - `aud`
-   - `purpose = identity_verification`
+   - `purpose = proof_of_personhood`
 
 5. **Request compatibility**
 
@@ -353,9 +375,9 @@ The show relation MUST enforce the following claims for the active session:
 
 ### Outputs
 
-This version does not define raw disclosed outputs from the credential.
+This version does not define any disclosed outputs from the credential.
 
-The verifier outcome exposed to the merchant is limited to:
+The verifier outcome exposed to the forum backend is limited to:
 
 - `pass` / `fail`
 - allowed metadata only
@@ -374,7 +396,7 @@ A minimal proof submission object SHOULD include:
   metadata: {
     schema_version: <string>,
     proof_type: <string>,
-    purpose: "identity_verification"
+    purpose: "proof_of_personhood"
   }
 }
 ```
@@ -391,20 +413,20 @@ A minimal verifier result object SHOULD include:
     expires_at: <timestamp>,
     proof_type: <string>,
     schema_version: <string>,
-    purpose: "identity_verification"
+    purpose: "proof_of_personhood"
   }
 }
 ```
 
 ## Verifier API
 
-This section specifies the network interface that conforming verifiers SHOULD expose so that merchant backends, wallets, and SDKs can integrate against a stable contract independent of any specific verifier implementation.
+This section specifies the network interface that conforming verifiers SHOULD expose so that forum backends, wallets, and SDKs can integrate against a stable contract independent of any specific verifier implementation.
 
 The Verifier API does not modify the cryptographic protocol or circuit relations defined in [Specification](#specification). It defines the wire-level operations needed to create sessions, deliver presentation requests to the wallet, accept proof submissions, expose session results, and report errors.
 
-This section describes the 3-party deployment topology used by this specification (merchant backend ↔ verifier ↔ wallet), where the merchant backend and the wallet interact with the verifier through distinct operations rather than a single prover-verifier channel. This differs from the 2-party topology (relying party == verifier) used in [2/ZK-PROOF-OF-PERSONHOOD](../2-zk-proof-of-personhood/README.md); where applicable, the `nonce` used here corresponds to the `challenge` term used in that specification's Verifier API, and both serve the same anti-replay role.
+This section describes the 3-party deployment topology used by this specification (forum backend ↔ verifier ↔ wallet), where the forum backend and the wallet interact with the verifier through distinct operations rather than a single prover-verifier channel. This differs from the 2-party topology (relying party == verifier) used in [2/ZK-PROOF-OF-PERSONHOOD](https://github.com/ethereum/zkID/blob/main/specs/2-zk-proof-of-personhood/README.md); where applicable, the `nonce` used here corresponds to the `challenge` term used in that specification's Verifier API, and both serve the same anti-replay role.
 
-This specification does not use a nullifier. Unlike 2/ZK-PROOF-OF-PERSONHOOD, which uses a nullifier to enforce a permanent one-time verification per `app_id`, this specification scopes eligibility to the current order / checkout session (see [Eligibility Scope](#11-eligibility-scope)) and relies on fresh re-randomization for cross-session unlinkability (see [Unlinkability and Re-randomization](#unlinkability-and-re-randomization)). A persistent nullifier would reintroduce the cross-session linkability this specification is designed to avoid. A future revision MAY introduce a nullifier if a deployment requires duplicate-use prevention (e.g., anti-abuse for a single-use promotion); such a revision MUST document the resulting trade-off against unlinkability.
+This specification does not use a nullifier. 2/ZK-PROOF-OF-PERSONHOOD uses a nullifier to enforce a permanent one-time verification per credential and `app_id`. This specification instead scopes each `pass` to the single forum account that initiated the session (see [Personhood Status Scope](#11-personhood-status-scope)) and relies on fresh re-randomization for unlinkability across sessions (see [Unlinkability and Re-randomization](#unlinkability-and-re-randomization)). A persistent nullifier would let the forum link every verification made with the same credential, which this version is designed to avoid. A future revision MAY introduce a nullifier to enforce one verified account per credential per forum (see [Sybil Resistance](#sybil-resistance)); such a revision MUST document the resulting trade-off against unlinkability.
 
 ### Operations
 
@@ -412,10 +434,10 @@ Conforming verifiers MUST support the semantic operations listed below. RECOMMEN
 
 #### Session Creation
 
-The verifier MUST expose a session creation operation, consumed by the merchant backend.
+The verifier MUST expose a session creation operation, consumed by the forum backend.
 
 - RECOMMENDED HTTP endpoint: `POST /session`
-- Request body MUST include `purpose` (`identity_verification`) and `aud`, and SHOULD include `schema_version` and any relying-party context required by the deployment (e.g., a merchant identifier when a verifier serves multiple merchants).
+- Request body MUST include `purpose` (`proof_of_personhood`) and `aud`, and SHOULD include `schema_version` and any relying-party context required by the deployment (e.g., a forum identifier when a verifier serves multiple forums). The request body MUST NOT include the forum account identifier.
 - Response body MUST include:
   - `session_id`: a unique identifier for this verification session
   - `nonce`: a fresh, unpredictable value bound into the presentation request and later the proof
@@ -442,14 +464,15 @@ The verifier MUST expose a proof submission operation, consumed by the wallet.
   - `error_message`: human-readable supplementary message; SHOULD NOT contain raw proof bytes or other sensitive material
 - Response body MAY include `verified_at` and additional non-PII metadata required for relying-party operation.
 - The verifier MUST perform every validation step required by [Proof Verification](#proof-verification) before returning `pass`.
-- The verifier MUST record `session_id` as consumed per the single-use semantics of [Verification Session](#2-verification-session) before returning `pass`.
+- The verifier MUST record `session_id` as consumed per the single-use semantics of [Verification Session](#2-verification-session) before returning `pass`. Recording MUST be an atomic check-and-set, so that concurrent submissions for the same `session_id` cannot both return `pass`.
 
 #### Session Result Retrieval
 
-Because the merchant backend is not a party to the wallet's proof submission call, the verifier MUST expose a way for the merchant backend to retrieve the outcome of a session it created.
+Because the forum backend is not a party to the wallet's proof submission call, the verifier MUST expose a way for the forum backend to retrieve the outcome of a session it created.
 
 - RECOMMENDED HTTP endpoint: `GET /session/{session_id}/result`
 - Response body MUST include a `status` of `"pending"`, `"pass"`, or `"fail"`, and, once resolved, the same `decision` and metadata fields returned by Proof Submission.
+- Only the forum backend that created the session SHOULD be able to retrieve its result.
 - Verifiers MAY additionally support a webhook callback, registered at Session Creation, in place of or alongside polling.
 
 #### Status Queries
@@ -469,7 +492,7 @@ When `decision == "fail"`, verifiers MUST set `error_code` to one of the followi
 | `EXPIRED_SESSION` | The submitted `session_id` was issued by this verifier but has expired. |
 | `SESSION_ALREADY_USED` | The submitted `session_id` has already been consumed by a prior proof submission. |
 | `INVALID_AUD` | The submitted `aud` does not match the expected audience for this session. |
-| `INVALID_PURPOSE` | The submitted `purpose` is not `identity_verification`. |
+| `INVALID_PURPOSE` | The submitted `purpose` is not `proof_of_personhood`. |
 | `UNSUPPORTED_SCHEMA_VERSION` | The submitted `schema_version` is not supported by this verifier. |
 | `PREPARE_SHOW_LINKAGE_MISMATCH` | The show relation does not validate against the prepared-state relation for this presentation. |
 | `DEVICE_BINDING_INVALID` | Device-binding authorization did not validate for the current session. |
@@ -480,7 +503,7 @@ Additional implementation-defined error codes MAY be returned but MUST NOT colli
 
 ### Authentication
 
-This version does not specify a verifier-to-merchant-backend or verifier-to-wallet authentication mechanism. Deployments MUST document the authentication model they rely on (e.g., mutual TLS, bearer tokens, IP allowlist, none). A future revision MAY standardize this.
+This version does not specify a verifier-to-forum-backend or verifier-to-wallet authentication mechanism. Deployments MUST document the authentication model they rely on (e.g., mutual TLS, bearer tokens, IP allowlist, none). A future revision MAY standardize this.
 
 ### Transport
 
@@ -498,16 +521,16 @@ This version does not specify a verifier-to-merchant-backend or verifier-to-wall
 - validate device binding for the verifier's fresh session challenge or equivalent authorization input,
 - validate that `session_id` identifies an active verification session,
 - validate that submitted public inputs match the active session context,
-- validate `purpose == identity_verification`,
+- validate `purpose == proof_of_personhood`,
 - reject expired sessions / requests,
 - enforce single-use semantics for the session / nonce,
 - reject replayed submissions, and
-- return only `pass` / `fail` plus allowed metadata to the merchant.
+- return only `pass` / `fail` plus allowed metadata to the forum backend.
 
 ### Verifier SHOULD
 
-- ensure the merchant-facing result contains no raw credential fields,
-- maintain operational logging that is sufficient for debugging without storing raw identity data, and
+- ensure the forum-facing result contains no raw credential fields,
+- maintain operational logging that is sufficient for debugging without storing raw identity data or proof bytes, and
 - document the deployment's device-key protection model and accepted Telecom VC profile assumptions.
 
 ## Error Handling
@@ -537,23 +560,27 @@ Error responses MUST include:
 ## Interoperability Constraints
 
 - Implementations MUST use the same request semantics for `purpose`, `aud`, `nonce`, `schema_version`, and `expires_at`.
-- Implementations MUST treat `purpose = identity_verification` consistently across wallet, verifier, and merchant integration surfaces.
-- Implementations MUST consistently interpret the accepted Telecom VC profile used to satisfy identity-match eligibility for this flow.
+- Implementations MUST treat `purpose = proof_of_personhood` consistently across wallet, verifier, and forum integration surfaces.
+- Implementations MUST consistently interpret the accepted Telecom VC profile used to satisfy personhood eligibility for this flow.
 - Implementations MUST consistently interpret the device-binding requirements of the integrated OpenAC profile.
-- Implementations MUST ensure the merchant receives only `pass` / `fail` plus allowed metadata.
-- Implementations MUST scope successful verification to the current order / checkout session.
+- Implementations MUST ensure the forum backend receives only `pass` / `fail` plus allowed metadata.
+- Implementations MUST scope a successful verification to the single forum account that initiated the session.
 - Request retrieval and proof submission MUST use HTTPS / TLS.
 
 # Security Considerations
 
 ## Privacy and Data Minimization
 
-The merchant MUST receive no raw identity data from the credential.
+The forum MUST receive no raw identity data from the credential.
 
-The merchant result is limited to:
+The forum result is limited to:
 
 - eligibility decision, and
 - allowed metadata required for operational handling.
+
+The verifier MUST NOT learn which forum account a session belongs to. The forum backend alone holds the `session_id → account` mapping.
+
+When the forum operator also operates the verifier, the operator MUST keep verifier logs separate from account data and SHOULD NOT retain proof bytes or public inputs after the session result is resolved.
 
 ## Unlinkability and Re-randomization
 
@@ -561,7 +588,18 @@ Per-presentation unlinkability depends on fresh re-randomization / reblind of pr
 
 Wallets MUST NOT reuse presentation artifacts across sessions.
 
-If re-randomization is omitted, reused, or incorrectly implemented, colluding verifiers MAY be able to link presentations that should otherwise be unlinkable.
+If re-randomization is omitted, reused, or incorrectly implemented, the forum or colluding verifiers MAY be able to link presentations, and therefore forum accounts, that should otherwise be unlinkable.
+
+## Sybil Resistance
+
+Because this version does not derive a nullifier, a single holder can complete verification for several forum accounts, one session at a time. The forum cannot detect this from the proof.
+
+This version therefore provides:
+
+- **Raised cost of automation**: every verified account requires a valid, device-bound Telecom VC presentation, which a script cannot produce at scale without access to carrier-registered subscribers and their devices.
+- **No one-person-one-account guarantee**: the forum MUST NOT rely on the verified personhood status to enforce one account per person (e.g., for one-person-one-vote polls).
+
+Forums that need one-person-one-account semantics SHOULD use [2/ZK-PROOF-OF-PERSONHOOD](https://github.com/ethereum/zkID/blob/main/specs/2-zk-proof-of-personhood/README.md) or a future revision of this specification that adds a per-forum nullifier. Forums MAY apply non-cryptographic rate limits (e.g., a maximum number of verifications per forum per time window) as a partial mitigation, provided these do not reintroduce credential linkability.
 
 ## Device Binding and Transfer Resistance
 
@@ -570,6 +608,8 @@ Device binding reduces credential sharing risk by binding the current presentati
 The strength of this protection depends on the protection model of the device-bound key.
 
 If the device-bound key can be exported, duplicated, or replayed outside the intended device context, non-transferability is weakened.
+
+Device binding does not prevent a holder from voluntarily verifying another person's forum account by scanning that account's QR code. This is a form of the sharing described in [Sybil Resistance](#sybil-resistance).
 
 ## Anti-Replay
 
@@ -586,6 +626,10 @@ A verifier MUST reject:
 - reused session / nonce submissions, and
 - expired verification requests.
 
+## Session Hijacking
+
+Because the QR code or deep link carries the session's `request_uri`, an attacker who obtains another user's `request_uri` could complete the verification on their own device and grant personhood status to the victim's account, or the reverse. Forum frontends SHOULD show the QR code only to the signed-in user, SHOULD keep `expires_at` short, and SHOULD NOT include `request_uri` in URLs that may be logged or shared.
+
 ## Proof Integrity
 
 Verifier implementations MUST reject:
@@ -601,52 +645,94 @@ Current planning requires local credential validation and notes revocation-statu
 
 This version requires revocation / invalidation support, but does not yet standardize the revocation source, list location, implementation mechanism, or representation inside the proof. These items are to be defined.
 
+When a mechanism is defined, it SHOULD follow the privacy model of 2/ZK-PROOF-OF-PERSONHOOD: the holder generates any non-revocation witness locally (e.g., from a downloaded Sparse Merkle Tree snapshot) and never sends a credential identifier to a remote service.
+
 ## External Trust and Issuance Assumptions
 
-For the MVP Telecom VC profile, verifier identity-match eligibility depends on a deployment assumption: the accepted Telecom VC profile is issued by a trusted telecom carrier whose subscriber registration process reliably binds the `name` and phone-number fields to the subscriber.
+Personhood eligibility depends on a deployment assumption: the accepted Telecom VC profile is issued by a trusted telecom carrier whose subscriber registration process reliably binds each credential to a real, registered subscriber.
 
 Trust-anchor selection, issuer allowlisting, and validation of carrier-specific issuance policy are external to this specification and MUST be documented by deployments.
 
 ## Known Scope Limits
 
-- Telecom VC is the only MVP credential in scope.
-- Disclosure of the full phone number, and of phone-number digits beyond the last 5, is out of scope for the MVP Telecom VC profile.
+- Telecom VC is the only credential in scope.
+- No credential attributes (`name` or phone-number digits) are disclosed or compared in this flow.
+- This version does not derive a nullifier and does not enforce one verified account per person (see [Sybil Resistance](#sybil-resistance)).
 - The exact Telecom VC attribute schema beyond `name`, the last 5 digits of the phone number, and the last 3 digits of the phone number is not defined in this version.
 - The exact proving backend, commitment scheme, and public-input encoding are not fixed in this version.
 - The revocation source, list location, and concrete revocation mechanism are to be defined.
+- On-chain verification is out of scope; see the On-Chain Verification Status section of 2/ZK-PROOF-OF-PERSONHOOD for the reasons it is deferred for OpenAC proofs.
 
 # Implementation Notes
 
 This specification is intended for:
 
 - integration with a wallet / proof-generation UI,
-- a standalone merchant verifier service or SDK-like integration kit, and
-- merchant flows where checkout eligibility is determined by a privacy-preserving identity-verification result.
+- a standalone verifier service or SDK-like integration kit, and
+- forum flows where account personhood status is determined by a privacy-preserving verification result.
 
 The current implementation track includes:
 
 - wallet integration in the TWDIW Official App,
-- merchant-side session creation that returns `session_id`, `nonce`, `request_uri`, and `expires_at`,
+- forum integration in the PTT ecosystem: entry points in [Ptt-iOS](https://github.com/Ptt-official-app/Ptt-iOS) and [Ptt-Android](https://github.com/Ptt-official-app/Ptt-Android) (deep link to the wallet) and in web / terminal clients (QR code), with session creation and status recording in the BBS server backend,
+- verifier-side session creation that returns `session_id`, `nonce`, `request_uri`, and `expires_at`,
 - wallet-side request validation for `aud`, `purpose`, `expires_at`, and `schema_version`,
 - wallet-side proof generation interfaces that accept challenge / audience / purpose inputs and return proof material, public inputs, and metadata, and
 - verifier-side proof submission endpoints that accept `proof`, `public_inputs`, and `session_id`, and return a decision plus metadata.
 
 Specific toolchains such as mobile native bindings, WASM verifier bindings, `mopro-ffi`, or NPM packaging are implementation choices and are not conformance requirements unless a future revision states otherwise.
 
+## User Experience Guidelines
+
+The verification flow involves sensitive credential operations across two apps (the forum client and the wallet). Implementations SHOULD follow these guidelines so users can make informed decisions about their data.
+
+### Privacy Communication
+
+The forum frontend and the wallet MUST clearly communicate:
+
+1. **What the user is verifying.** The user is using a Telecom VC to show the forum that a registered phone subscriber stands behind this account, in exchange for a verified personhood status.
+2. **What stays on the device.** The credential, including the name and phone-number digits, never leaves the wallet.
+3. **What the forum learns.** Only that verification passed or failed, plus a timestamp. The forum does not learn the user's name or phone number.
+4. **What the verifier learns.** A proof that a valid Telecom VC was presented for this session. The verifier does not learn which forum account the session belongs to.
+
+### Consent Before Submission
+
+The wallet MUST include an explicit consent step after proof generation and before submission to the verifier. This step MUST:
+
+- show the requesting forum's display name,
+- confirm that verification data has been prepared locally and has not yet been sent,
+- summarize what will and will not be sent, and
+- require an explicit user action (e.g., button tap) to proceed with submission.
+
+### Technical Detail Separation
+
+Raw cryptographic values, proof-system internals, backend identifiers, and protocol-level field names SHOULD NOT appear in the main UI by default. They SHOULD be available in a collapsed "technical details" section for debugging and support.
+
+### Error Handling UX
+
+Error states MUST:
+
+- display a user-readable title and plain-language explanation,
+- recommend a specific next action (retry, restart, or contact support),
+- include an error code for support reference, and
+- NOT expose credential attributes or private key material in error output.
+
 # References
 
 - [1/COSS](https://github.com/privacy-ethereum/zkspecs/tree/main/specs/1)
 - [RFC 2119](https://www.ietf.org/rfc/rfc2119.txt)
-- [1/OPENAC](../1-openac/README.md)
+- [1/OPENAC](https://github.com/ethereum/zkID/blob/main/specs/1-openac/README.md)
 - [OpenAC: Open Design for Transparent and Lightweight Anonymous Credentials](https://github.com/privacy-ethereum/zkID)
-- [2/ZK-PROOF-OF-PERSONHOOD](../2-zk-proof-of-personhood/README.md)
+- [2/ZK-PROOF-OF-PERSONHOOD](https://github.com/ethereum/zkID/blob/main/specs/2-zk-proof-of-personhood/README.md)
 - [TWDIW-integration](https://github.com/zkmopro/TWDIW-integration)
 - [TWDIW Official App](https://github.com/moda-gov-tw/TWDIW-official-app)
+- [Ptt-iOS](https://github.com/Ptt-official-app/Ptt-iOS)
+- [Ptt-Android](https://github.com/Ptt-official-app/Ptt-Android)
 
 # Glossary
 
 **Accepted Telecom VC profile**
-A Telecom VC credential profile that the verifier accepts for this verification flow. In the MVP deployment, possession of a valid credential in this profile, together with its `name` and phone-digit fields, is sufficient to satisfy the verifier's identity-match policy.
+A Telecom VC credential profile that the verifier accepts for this verification flow. Possession of a valid credential in this profile is sufficient to satisfy the forum's personhood eligibility policy.
 
 **Device binding**
 A proof component that binds the current presentation to a device-bound key and to the verifier's fresh session challenge.
@@ -664,7 +750,10 @@ The OpenAC relation executed for the current presentation, proving the current p
 The verifier-generated request that the wallet retrieves through `request_uri` or an equivalent request object and validates before proof generation.
 
 **Verification session**
-The server-side state created for a single checkout attempt, including `session_id`, `nonce`, `purpose`, and expiry.
+The server-side state created for a single personhood verification attempt on behalf of one forum account, including `session_id`, `nonce`, `purpose`, and expiry.
+
+**Verified personhood status**
+A flag or badge the forum backend records on a forum account after a `pass` result. It asserts that a valid Telecom VC was presented for that account's verification session, not who the holder is and not that the account is the holder's only account.
 
 # Copyright
 
