@@ -29,6 +29,7 @@ PTT 隱私保護身分驗證的實驗專案。這裡放規格、文件，以及�
 
 ### 文件
 
+- [系統架構](docs/architecture.md)
 - [Demo 與部署注意事項](docs/demo.md)
 - [效能數據](docs/benchmarks.md)
 
